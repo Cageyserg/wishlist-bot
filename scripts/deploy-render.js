@@ -29,7 +29,8 @@ const ENV_KEYS = [
   'MONGO_USER',
   'MONGO_PASS',
   'MONGO_PRIVATE_KEY',
-  'MONGO_PUBLIC_KEY'
+  'MONGO_PUBLIC_KEY',
+  'MINI_APP_URL'
 ];
 
 function parseArgs(argv) {

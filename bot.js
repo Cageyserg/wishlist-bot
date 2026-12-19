@@ -16,11 +16,13 @@ if (!MONGODB_URI) {
   process.exit(1);
 }
 
-// --- Express: keep-alive эндпоинты для UptimeRobot ---
+// --- Express: keep-alive эндпоинт для UptimeRobot + Mini App ---
 const app = express();
 const PORT = process.env.PORT || 10000;
 
-app.get(['/', '/ping'], (req, res) => {
+// /ping — keep-alive для UptimeRobot.
+// / отдаёт Mini App (статика из public/ монтируется в mountWebapp ниже).
+app.get('/ping', (req, res) => {
   res.status(200).send('pong');
 });
 
@@ -40,6 +42,10 @@ require('./src/handlers/wishlist')(bot);      // FSM добавления под
 require('./src/handlers/profile')(bot);       // поиск пользователя, профиль, deep link, поделиться
 require('./src/handlers/anonymous')(bot);     // анонимные сообщения (набор + ответы)
 require('./src/handlers/notifications')(bot); // уведомления: список, просмотр, ответ
+
+// --- Mini App: REST API /api/* + статика из public/ ---
+const { mountWebapp } = require('./src/webapp');
+mountWebapp(app, { bot });
 
 bot.launch().then(() => {
   console.log('Telegram-бот запущен');

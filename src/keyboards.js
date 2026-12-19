@@ -1,14 +1,25 @@
 const { Markup } = require('telegraf');
 
+// URL Mini App: из env MINI_APP_URL, иначе — боевой сервис на Render
+const DEFAULT_MINI_APP_URL = 'https://wishlist-bot-rjzj.onrender.com';
+
+function miniAppUrl() {
+  return process.env.MINI_APP_URL || DEFAULT_MINI_APP_URL;
+}
+
 /** Главное меню бота */
 function mainMenuKeyboard(unreadCount = 0) {
   const bell = unreadCount > 0 ? `🔔 Уведомления (${unreadCount})` : '🔔 Уведомления';
-  return Markup.inlineKeyboard([
+  const kb = Markup.inlineKeyboard([
     [Markup.button.callback('🎁 Мои подарки', 'wl:my')],
     [Markup.button.callback('👤 Мой профиль', 'profile:my')],
     [Markup.button.callback('🔍 Найти пользователя', 'profile:search')],
     [Markup.button.callback(bell, 'notif:list')]
   ]);
+  // Reply-кнопка «🛍 Mini App» (KeyboardButton.web_app) — открывает Mini App
+  kb.reply_markup.keyboard = [[Markup.button.webApp('🛍 Mini App', miniAppUrl())]];
+  kb.reply_markup.resize_keyboard = true;
+  return kb;
 }
 
 /** Кнопка «Пропустить» для шагов FSM вишлиста */

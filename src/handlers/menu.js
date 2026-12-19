@@ -15,7 +15,11 @@ async function showMainMenu(ctx, edit = false) {
   const kb = mainMenuKeyboard(unread);
   if (edit && ctx.callbackQuery && ctx.callbackQuery.message) {
     try {
-      await ctx.editMessageText(text, { reply_markup: kb.reply_markup });
+      // При правке передаём только inline-кнопки: reply-клавиатура
+      // (web_app «Mini App») в editMessageText не поддерживается.
+      await ctx.editMessageText(text, {
+        reply_markup: { inline_keyboard: kb.reply_markup.inline_keyboard }
+      });
       return;
     } catch (e) {
       // сообщение не изменилось / слишком старое — шлём новое

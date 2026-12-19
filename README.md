@@ -1,25 +1,66 @@
 # Wishlist & Anonymous Messages — Telegram-бот
 
-Бот для ведения вишлистов и приёма анонимных сообщений. Стек: **Node.js + Telegraf + MongoDB (Mongoose) + Express** (keep-alive эндпоинт). Деплой — **Render (Web Service, free)** + **UptimeRobot** (пинг каждые 5 минут).
+Бот для ведения вишлистов и приёма анонимных сообщений. Стек: **Node.js + Telegraf + MongoDB (Mongoose) + Express** (keep-alive эндпоинт + REST API для Mini App). Деплой — **Render (Web Service, free)** + **UptimeRobot** (пинг каждые 5 минут).
+
+## Mini App 🛍
+
+К боту подключено Telegram Mini App — веб-интерфейс для ведения вишлиста.
+
+- **URL**: `https://wishlist-bot-rjzj.onrender.com` (или ваш `<name>.onrender.com`).
+- **Как открыть**: в боте нажмите кнопку **«🛍 Mini App»** в главном меню (reply-кнопка под полем ввода). Либо откройте URL напрямую в браузере — но тогда вишлист не загрузится (нужна Telegram-авторизация).
+- **Авторизация**: фронтенд передаёт Telegram `initData` в заголовке `Authorization: tma <initData>`; бэкенд проверяет подпись HMAC-SHA256 по `BOT_TOKEN` и свежесть `auth_date` (≤24 часа). Все записи вишлиста доступны только владельцу.
+
+### Разделы Mini App (нижние вкладки)
+
+| Вкладка | Что делает |
+|---|---|
+| 🎁 **Мой вишлист** | Список ваших подарков (карточки): добавить / изменить / удалить. |
+| 👤 **Чужой вишлист** | Посмотреть вишлист другого: введите Telegram ID (число) или `@username`. |
+| 🔗 **Поделиться** | Скопировать deep link `https://t.me/<bot>?start=view_<id>` — получатель откроет ваш профиль в боте. |
+
+### API Mini App
+
+| Метод и путь | Доступ | Назначение |
+|---|---|---|
+| `GET /api/me` | initData | Текущий пользователь + `botUsername` для deep link. |
+| `GET /api/wishlist` | initData | Мои подарки. |
+| `POST /api/wishlist` | initData | Создать подарок. |
+| `PATCH /api/wishlist/:id` | initData (только владелец) | Редактировать подарок. |
+| `DELETE /api/wishlist/:id` | initData (только владелец) | Удалить подарок. |
+| `GET /api/user/:telegramId` | публичный | Публичный профиль + вишлист по Telegram ID. |
+| `GET /api/user/username/:username` | публичный | Публичный профиль + вишлист по username. |
+
+Смоук-тест API (без Telegram-бота и записи в боевую БД):
+
+```bash
+node scripts/smoke-webapp.js
+```
 
 ## Структура проекта
 
 ```
 wishlist-bot/
-├── bot.js                    # точка входа: Express + Telegraf + MongoDB
+├── bot.js                    # точка входа: Express + Telegraf + MongoDB + Mini App
 ├── package.json
 ├── .env                      # секреты (НЕ коммитится)
 ├── models/
 │   ├── User.js               # пользователи Telegram
 │   ├── WishlistItem.js       # элементы вишлиста
 │   └── AnonymousMessage.js   # анонимные сообщения + треды ответов
+├── public/                   # фронтенд Mini App (vanilla JS)
+│   ├── index.html
+│   ├── app.js
+│   └── styles.css
 ├── src/
-│   ├── keyboards.js          # inline-клавиатуры
-│   ├── services/             # ensureUser, getMe, отрисовка сообщений
+│   ├── keyboards.js          # inline-клавиатуры + web_app кнопка Mini App
+│   ├── webapp.js             # REST API Mini App + раздача public/
+│   ├── services/             # ensureUser, getMe, initData-валидация, отрисовка
 │   └── handlers/             # menu, wishlist (FSM), profile, anonymous, notifications
 └── scripts/
     ├── deploy-render.js      # создание Web Service через Render API
-    └── setup-uptimerobot.js  # создание монитора через UptimeRobot API
+    ├── setup-uptimerobot.js  # создание монитора через UptimeRobot API
+    ├── setup-atlas.js        # Network Access (allowlist) через Atlas Admin API
+    └── smoke-webapp.js       # смоук-тест Mini App API
 ```
 
 ## Локальный запуск
@@ -40,6 +81,7 @@ wishlist-bot/
    | `MONGO_PRIVATE_KEY` / `MONGO_PUBLIC_KEY` | служебные ключи проекта |
    | `RENDER_API_KEY` | ключ Render API для деплой-скрипта |
    | `UPTIMEROBOT_API_KEY` | ключ UptimeRobot API для монитора |
+   | `MINI_APP_URL` | URL Mini App для web_app-кнопки (дефолт `https://wishlist-bot-rjzj.onrender.com`) |
 
 3. Запустите:
 
