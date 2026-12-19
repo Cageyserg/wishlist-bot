@@ -43,6 +43,8 @@ wishlist-bot/
 ├── bot.js                    # точка входа: Express + Telegraf + MongoDB + Mini App
 ├── package.json
 ├── .env                      # секреты (НЕ коммитится)
+├── .github/workflows/
+│   └── deploy.yml            # автодеплой на Render при пуше в main
 ├── models/
 │   ├── User.js               # пользователи Telegram
 │   ├── WishlistItem.js       # элементы вишлиста
@@ -159,6 +161,31 @@ curl -X POST https://api.render.com/v1/services \
     ]
   }'
 ```
+
+## Автодеплой (GitHub Actions)
+
+Push в `main` автоматически деплоит сервис на Render — через workflow `.github/workflows/deploy.yml` (Render GitHub App через API не подключается, поэтому триггер идёт напрямую в Render API).
+
+Как это работает:
+
+1. Push в `main` запускает workflow **Deploy to Render**.
+2. Job делает `POST https://api.render.com/v1/services/srv-dcjde2jncjis7387ivbg/deploys` (Body `{}`) с `Authorization: Bearer ${{ secrets.RENDER_API_KEY }}`.
+3. Затем поллит статус деплоя (список деплоев сервиса, т.к. `GET /v1/deploys/{id}` в API недоступен) каждые 15 секунд до `live`; при `build_failed` / `update_failed` / отмене workflow падает; общий таймаут — 10 минут.
+
+### Секрет
+
+В workflow захардкожен только id сервиса, ключ — в секрете репозитория:
+
+```bash
+# значение RENDER_API_KEY берётся из .env
+grep '^RENDER_API_KEY=' .env | cut -d= -f2- | gh secret set RENDER_API_KEY --repo Cageyserg/wishlist-bot
+```
+
+Проверить: `gh secret list --repo Cageyserg/wishlist-bot`.
+
+### Ручной запуск
+
+Достаточно любого push в `main` (например, `git commit --allow-empty -m "trigger deploy"`), либо **Actions → Deploy to Render → Run workflow** недоступен (workflow по push, не по workflow_dispatch).
 
 ## Настройка UptimeRobot
 

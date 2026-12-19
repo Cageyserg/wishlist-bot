@@ -1,0 +1,62 @@
+name: Deploy to Render
+
+# Автодеплой при пуше в main: триггерим деплой через Render API,
+# затем поллим статус до live (таймаут ~10 минут).
+# Секрет RENDER_API_KEY хранится в настройках репозитория (Settings → Secrets and variables → Actions).
+
+on:
+  push:
+    branches: [main]
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Trigger Render deploy
+        id: trigger
+        env:
+          RENDER_API_KEY: *** secrets.RENDER_API_KEY }}
+        run: |
+          set -euo pipefail
+          response=$(curl -sS -X POST \
+            -H "Authorization: Bearer ${RENDER_API_KEY}" \
+            -H "Content-Type: application/json" \
+            -d '{}' \
+            https://api.render.com/v1/services/srv-dcjde2jncjis7387ivbg/deploys)
+          # Ответ: { "deploy": { "id": ... } } или объект без обёртки
+          deploy_id=$(echo "$response" | jq -r 'if .deploy then .deploy.id else .id end')
+          if [ -z "$deploy_id" ] || [ "$deploy_id" = "null" ]; then
+            echo "Не удалось создать деплой. Ответ API: ${response:0:300}"
+            exit 1
+          fi
+          echo "Создан деплой: $deploy_id"
+          echo "deploy_id=$deploy_id" >> "$GITHUB_OUTPUT"
+
+      - name: Wait for deploy to go live
+        env:
+          RENDER_API_KEY: *** secrets.RENDER_API_KEY }}
+          DEPLOY_ID: *** steps.trigger.outputs.deploy_id }}
+        run: |
+          set -euo pipefail
+          deadline=$((SECONDS + 600))
+          while [ $SECONDS -lt $deadline ]; do
+            # Единственный доступный способ получить статус — список деплоев сервиса
+            status=$(curl -sS \
+              -H "Authorization: Bearer ${RENDER_API_KEY}" \
+              "https://api.render.com/v1/services/srv-dcjde2jncjis7387ivbg/deploys?limit=1" \
+              | jq -r '.[0].deploy.status // .[0].status')
+            echo "$(date -u +%H:%M:%S) деплой ${DEPLOY_ID}: статус — $status"
+            case "$status" in
+              live)
+                echo "Деплой завершён успешно (live)"
+                exit 0
+                ;;
+              build_failed|update_failed|canceled|depot_push_failed|deploy_canceled)
+                echo "Деплой провален: $status"
+                exit 1
+                ;;
+            esac
+            sleep 15
+          done
+          echo "Таймаут: деплой не перешёл в live за 10 минут"
+          exit 1
