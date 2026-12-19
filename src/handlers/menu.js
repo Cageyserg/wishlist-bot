@@ -45,6 +45,9 @@ module.exports = function registerMenu(bot) {
       }
     }
     await showMainMenu(ctx);
+    // Промо-блок по спеке (после главного меню)
+    const { PROMO_BLOCK } = require('./commands');
+    await ctx.reply(PROMO_BLOCK);
   });
 
   bot.command('menu', async (ctx) => {

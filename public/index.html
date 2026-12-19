@@ -5,12 +5,21 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <title>Wishlist — Mini App</title>
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/swiper@11/swiper-bundle.min.css">
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
   <div id="app">
     <header class="header">
       <h1 id="pageTitle">🎁 Мой вишлист</h1>
+      <!-- Прогресс-бар «Исполнения желаний» -->
+      <div id="progressBlock" class="progress hidden">
+        <div class="progress-label">✨ Исполнения желаний</div>
+        <div class="progress-label-value" id="progressLabel">…</div>
+        <div class="progress-track">
+          <div class="progress-fill" id="progressFill"></div>
+        </div>
+      </div>
     </header>
 
     <div id="authWarning" class="warning hidden">
@@ -21,7 +30,6 @@
       <!-- Вкладка: Мой вишлист -->
       <section id="tab-my" class="tab active">
         <div id="myList" class="cards"></div>
-        <div id="myLoading" class="hint">Загрузка…</div>
         <div id="myEmpty" class="empty hidden">🎁 Подарков пока нет — добавьте первый!</div>
         <button id="addBtn" class="btn btn-primary btn-block">➕ Добавить подарок</button>
       </section>
@@ -44,12 +52,33 @@
         <button id="copyBtn" class="btn btn-primary btn-block">📋 Копировать ссылку</button>
         <div id="shareEmpty" class="empty hidden">Ссылка появится после загрузки профиля.</div>
       </section>
+
+      <!-- Вкладка: Настройки -->
+      <section id="tab-settings" class="tab">
+        <p class="hint">Тема оформления. «Авто» следует за темой Telegram.</p>
+        <div class="theme-row" id="themeRow">
+          <button class="btn theme-btn" data-theme-mode="auto">🌗 Авто</button>
+          <button class="btn theme-btn" data-theme-mode="dark">🌙 Тёмная</button>
+          <button class="btn theme-btn" data-theme-mode="light">☀️ Светлая</button>
+        </div>
+
+        <p class="hint settings-hint">🎂 День рождения — за 7 дней до праздника бот напомнит друзьям,
+          которые забронировали ваш подарок или писали вам анонимные сообщения.</p>
+        <label class="field">День рождения
+          <input id="fBirthday" type="date">
+        </label>
+        <div class="birthday-row">
+          <button id="birthdaySaveBtn" class="btn btn-primary">💾 Сохранить</button>
+          <button id="birthdayClearBtn" class="btn">Очистить</button>
+        </div>
+      </section>
     </main>
 
     <nav class="tabs">
-      <button class="tab-btn active" data-tab="my">🎁<span>Мой вишлист</span></button>
-      <button class="tab-btn" data-tab="other">👤<span>Чужой вишлист</span></button>
-      <button class="tab-btn" data-tab="share">🔗<span>Поделиться</span></button>
+      <button class="tab-btn active" data-tab="my">🎁<span>Мой</span></button>
+      <button class="tab-btn" data-tab="other">👤<span>Чужой</span></button>
+      <button class="tab-btn" data-tab="share">🔗<span>Ссылка</span></button>
+      <button class="tab-btn" data-tab="settings">⚙️<span>Настройки</span></button>
     </nav>
   </div>
 
@@ -61,10 +90,28 @@
         <input id="fTitle" type="text" maxlength="200" placeholder="Например: Книга «Гарри Поттер»">
       </label>
       <label class="field">Ссылка
-        <input id="fLink" type="url" placeholder="https://…">
+        <input id="fLink" type="url" placeholder="https://… — вставьте ссылку на товар, заполним форму сами">
       </label>
+      <div id="parseStatus" class="parse-status hidden"></div>
       <label class="field">Цена
         <input id="fPrice" type="text" maxlength="50" placeholder="Например: 1500 ₽ или «до 500 ₽»">
+      </label>
+      <label class="field">Категория
+        <select id="fCategory">
+          <option value="tech">📱 Техника</option>
+          <option value="books">📚 Книги</option>
+          <option value="clothes">👕 Одежда</option>
+          <option value="home">🏠 Дом</option>
+          <option value="hobby">🎨 Хобби</option>
+          <option value="other" selected>🎁 Другое</option>
+        </select>
+      </label>
+      <label class="field">Приоритет
+        <select id="fPriority">
+          <option value="must_have">🔥 Обязательно</option>
+          <option value="would_like" selected>💙 Хотелось бы</option>
+          <option value="just_idea">💭 Просто идея</option>
+        </select>
       </label>
       <label class="field">Описание
         <textarea id="fDescription" maxlength="500" rows="3" placeholder="Детали, размер, цвет…"></textarea>
@@ -77,8 +124,18 @@
     </div>
   </div>
 
+  <!-- Лайтбокс: полноэкранная галерея со свайпом -->
+  <div id="lightbox" class="lightbox hidden">
+    <button id="lightboxClose" class="lightbox-close" aria-label="Закрыть">✕</button>
+    <div class="swiper lightbox-swiper" id="lightboxSwiper">
+      <div class="swiper-wrapper" id="lightboxWrapper"></div>
+      <div class="swiper-pagination lightbox-pagination"></div>
+    </div>
+  </div>
+
   <div id="toast" class="toast hidden"></div>
 
+  <script src="https://cdn.jsdelivr.net/npm/swiper@11/swiper-bundle.min.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

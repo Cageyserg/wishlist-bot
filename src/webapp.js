@@ -7,16 +7,19 @@
  * Фронтенд передаёт initData в заголовке "Authorization: tma <initData>"
  * (дублирующий вариант: заголовок "X-Init-Data").
  *
- * Все записи вишлиста доступны только владельцу; публичны только
- * GET /api/user/:telegramId и GET /api/user/username/:username.
+ * Публичны GET /api/user/:telegramId, GET /api/user/username/:username
+ * и GET /api/wishlist/:id (чужие вишлисты видны всем — по ним бронируют).
  */
 const express = require('express');
 const path = require('path');
+// OGS v6: CJS-экспорт — сама функция (module.exports = run)
+const ogs = require('open-graph-scraper');
 
 const User = require('../models/User');
 const WishlistItem = require('../models/WishlistItem');
 const { validateInitData } = require('./services/initdata');
 const { getBotUsername } = require('./services/telegram');
+const { notifyReserved, notifyUnreserved } = require('./services/notifications');
 
 const PUBLIC_DIR = path.join(__dirname, '..', 'public');
 
@@ -25,6 +28,15 @@ const MAX_TITLE = 200;
 const MAX_PRICE = 50;
 const MAX_DESCRIPTION = 500;
 const MAX_PHOTO_FILE_ID = 200;
+const MAX_PHOTOS = 10;
+
+// Допустимые значения category/priority (синхронизировано с models/WishlistItem.js)
+const CATEGORIES = ['tech', 'books', 'clothes', 'home', 'hobby', 'other'];
+const PRIORITIES = ['must_have', 'would_like', 'just_idea'];
+
+// Срок действия брони: 30 дней
+const RESERVATION_DAYS = 30;
+const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** Экранирует спецсимволы регулярного выражения (для поиска по username) */
 function escapeRegex(s) {
@@ -76,7 +88,7 @@ async function ensureUserFromTg(tgUser) {
 }
 
 /** Публичное представление элемента вишлиста */
-function serializeItem(item) {
+function serializeItem(item, reservedByName = '') {
   return {
     id: item._id.toString(),
     owner_id: item.owner_id,
@@ -85,8 +97,37 @@ function serializeItem(item) {
     price: item.price || '',
     description: item.description || '',
     photo_file_id: item.photo_file_id || '',
+    photos: item.photos || [],
+    is_reserved: Boolean(item.is_reserved),
+    reserved_by: item.reserved_by ?? null,
+    reserved_by_name: reservedByName,
+    reservation_expires_at: item.reservation_expires_at || null,
+    is_available: item.is_available !== false,
+    category: item.category || 'other',
+    priority: item.priority || 'would_like',
     createdAt: item.createdAt
   };
+}
+
+/** Имя забронировавшего («@username» или first_name), '' если нет брони */
+async function resolveReservedByName(item) {
+  if (!item.is_reserved || !item.reserved_by) return '';
+  try {
+    const u = await User.findOne({ telegram_id: item.reserved_by });
+    if (!u) return '';
+    return u.username ? `@${u.username}` : (u.first_name || '');
+  } catch (e) {
+    return '';
+  }
+}
+
+/** Активна ли бронь (не истекла ли) */
+function isReservationActive(item) {
+  return Boolean(
+    item.is_reserved &&
+    item.reserved_by &&
+    (!item.reservation_expires_at || item.reservation_expires_at.getTime() > Date.now())
+  );
 }
 
 /** Публичное представление пользователя */
@@ -95,7 +136,8 @@ function serializeUser(user) {
     telegram_id: user.telegram_id,
     username: user.username || '',
     first_name: user.first_name || '',
-    profile_link: user.profile_link || ''
+    profile_link: user.profile_link || '',
+    birthday: user.birthday || null
   };
 }
 
@@ -155,15 +197,50 @@ function validateItemPayload(body, { partial = false } = {}) {
     else out.photo_file_id = photo;
   }
 
+  if (has('photos')) {
+    const arr = Array.isArray(src.photos) ? src.photos : [src.photos];
+    if (arr.length > MAX_PHOTOS) {
+      errors.push(`photos — не более ${MAX_PHOTOS} фото`);
+    } else if (arr.some((p) => typeof p !== 'string' || !p.trim() || p.trim().length > MAX_PHOTO_FILE_ID)) {
+      errors.push('photos — массив непустых file_id (каждый не длиннее ' + MAX_PHOTO_FILE_ID + ')');
+    } else {
+      out.photos = arr.map((p) => p.trim());
+    }
+  }
+
+  if (has('category')) {
+    const category = String(src.category).trim();
+    if (!CATEGORIES.includes(category)) {
+      errors.push(`category — одно из: ${CATEGORIES.join(', ')}`);
+    } else {
+      out.category = category;
+    }
+  }
+
+  if (has('priority')) {
+    const priority = String(src.priority).trim();
+    if (!PRIORITIES.includes(priority)) {
+      errors.push(`priority — одно из: ${PRIORITIES.join(', ')}`);
+    } else {
+      out.priority = priority;
+    }
+  }
+
   return { errors, out };
 }
 
-/** Публичный профиль пользователя + его вишлист (без авторизации) */
+/** Публичный профиль пользователя + его вишлист + статистика (без авторизации) */
 async function publicProfile(user) {
   const items = await WishlistItem.find({ owner_id: user.telegram_id }).sort({ createdAt: -1 });
+  const stats = {
+    total: items.length,
+    reserved: items.filter((i) => isReservationActive(i)).length,
+    unavailable: items.filter((i) => i.is_available === false).length
+  };
   return {
     user: serializeUser(user),
-    wishlist: items.map(serializeItem)
+    wishlist: items.map((i) => serializeItem(i)),
+    stats
   };
 }
 
@@ -258,7 +335,148 @@ function mountWebapp(app, { bot } = {}) {
     }
   });
 
+  // Установить/очистить день рождения (body: { birthday: 'YYYY-MM-DD' | ISO | null })
+  api.patch('/me/birthday', requireInitData, async (req, res) => {
+    try {
+      const user = await ensureUserFromTg(req.tgUser);
+      const raw = req.body && typeof req.body === 'object' ? req.body.birthday : undefined;
+
+      if (raw === null || raw === '') {
+        // Очистка даты
+        user.birthday = undefined;
+        await user.save();
+        return res.json({ user: serializeUser(user) });
+      }
+      if (raw === undefined) {
+        return res.status(400).json({ error: 'укажите поле birthday (строка даты или null для очистки)' });
+      }
+
+      const date = new Date(String(raw).trim());
+      if (Number.isNaN(date.getTime())) {
+        return res.status(400).json({ error: 'birthday — некорректная дата (ожидается YYYY-MM-DD или ISO)' });
+      }
+      user.birthday = date;
+      await user.save();
+      res.json({ user: serializeUser(user) });
+    } catch (err) {
+      console.error('/api/me/birthday — ошибка:', err.message);
+      res.status(500).json({ error: 'ошибка сервера' });
+    }
+  });
+
+  // Забронировать чужой подарок (бронь на 30 дней)
+  api.post('/wishlist/:id/reserve', requireInitData, async (req, res) => {
+    try {
+      const item = await WishlistItem.findById(req.params.id);
+      if (!item) return res.status(404).json({ error: 'подарок не найден' });
+      if (item.owner_id === req.tgUser.id) {
+        return res.status(403).json({ error: 'нельзя забронировать свой подарок' });
+      }
+      if (item.is_available === false) {
+        return res.status(409).json({ error: 'подарок помечен как недоступный' });
+      }
+      // Уже забронирован другим (и бронь не истекла)?
+      if (isReservationActive(item) && item.reserved_by !== req.tgUser.id) {
+        return res.status(409).json({ error: 'подарок уже забронирован' });
+      }
+      // Своя истёкшая/активная бронь — продлеваем/перезаключаем
+      item.is_reserved = true;
+      item.reserved_by = req.tgUser.id;
+      item.reserved_at = new Date();
+      item.reservation_expires_at = new Date(Date.now() + RESERVATION_DAYS * DAY_MS);
+      await item.save();
+      const reservedByName = await resolveReservedByName(item);
+      // Уведомление владельцу (безопасно: ошибки логируются внутри сервиса)
+      await notifyReserved(bot, item);
+      res.json({ item: serializeItem(item, reservedByName) });
+    } catch (err) {
+      if (err.name === 'CastError') return res.status(404).json({ error: 'подарок не найден' });
+      console.error('/api/wishlist/:id/reserve POST — ошибка:', err.message);
+      res.status(500).json({ error: 'ошибка сервера' });
+    }
+  });
+
+  // Снять свою бронь (только reserved_by)
+  api.delete('/wishlist/:id/reserve', requireInitData, async (req, res) => {
+    try {
+      const item = await WishlistItem.findById(req.params.id);
+      if (!item) return res.status(404).json({ error: 'подарок не найден' });
+      if (!item.is_reserved || !item.reserved_by) {
+        return res.status(404).json({ error: 'бронь не найдена' });
+      }
+      if (item.reserved_by !== req.tgUser.id) {
+        return res.status(403).json({ error: 'бронь оформил другой пользователь' });
+      }
+      item.is_reserved = false;
+      item.reserved_by = null;
+      item.reserved_at = undefined;
+      item.reservation_expires_at = undefined;
+      await item.save();
+      // Уведомление владельцу о снятии брони (ошибки логируются внутри сервиса)
+      await notifyUnreserved(bot, item);
+      res.json({ item: serializeItem(item) });
+    } catch (err) {
+      if (err.name === 'CastError') return res.status(404).json({ error: 'подарок не найден' });
+      console.error('/api/wishlist/:id/reserve DELETE — ошибка:', err.message);
+      res.status(500).json({ error: 'ошибка сервера' });
+    }
+  });
+
+  // Разбор ссылки через Open Graph (body: { url }; ответ { title, description, image, price } или null)
+  api.post('/parse-link', requireInitData, async (req, res) => {
+    try {
+      const url = req.body && typeof req.body === 'object' ? String(req.body.url || '').trim() : '';
+      if (!url) return res.status(400).json({ error: 'укажите url' });
+      try {
+        const u = new URL(url);
+        if (u.protocol !== 'http:' && u.protocol !== 'https:') throw new Error('protocol');
+      } catch (e) {
+        return res.status(400).json({ error: 'url — должен быть корректным http(s) URL' });
+      }
+
+      let data = null;
+      try {
+        const { result } = await ogs({ url, timeout: 10000 });
+        // OGS v6 отдаёт camelCase-ключи (ogTitle/ogImage); v4/v5 — title/images.
+        // Поддерживаем оба формата.
+        const images = Array.isArray(result.ogImage) ? result.ogImage
+          : Array.isArray(result.images) ? result.images : [];
+        const candidate = {
+          title: result.ogTitle || result.title || null,
+          description: result.ogDescription || result.description || null,
+          image: images.length ? (images[0].url || null) : null,
+          price: result.ogPriceAmount || result.price || null
+        };
+        // Что-то осмысленное нашлось?
+        if (candidate.title || candidate.description || candidate.image) {
+          data = candidate;
+        }
+      } catch (e) {
+        // Сайт недоступен / не распарсен — не крашим, отдаём null
+        console.error('/api/parse-link — OGS ошибка:', e.message || e);
+      }
+      res.json(data);
+    } catch (err) {
+      console.error('/api/parse-link — ошибка:', err.message);
+      res.status(500).json({ error: 'ошибка сервера' });
+    }
+  });
+
   // --- Публичные эндпоинты (без авторизации) ---
+
+  // Один подарок (публично: по чужим вишлистам работают бронирования)
+  api.get('/wishlist/:id', async (req, res) => {
+    try {
+      const item = await WishlistItem.findById(req.params.id);
+      if (!item) return res.status(404).json({ error: 'подарок не найден' });
+      const reservedByName = await resolveReservedByName(item);
+      res.json({ item: serializeItem(item, reservedByName) });
+    } catch (err) {
+      if (err.name === 'CastError') return res.status(404).json({ error: 'подарок не найден' });
+      console.error('/api/wishlist/:id GET — ошибка:', err.message);
+      res.status(500).json({ error: 'ошибка сервера' });
+    }
+  });
 
   // Профиль по username (@username или username)
   api.get('/user/username/:username', async (req, res) => {

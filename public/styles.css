@@ -1,15 +1,50 @@
-/* Telegram Mini App «Wishlist» — тема подхватывается из themeParams (app.js) */
+/* Telegram Mini App «Wishlist»
+   Тема: CSS-переменные, автоприменение из Telegram.WebApp.themeParams (app.js);
+   переключатель Авто/Тёмная/Светлая в настройках (localStorage). */
 
 :root {
-  --bg: #17212b;
-  --card: #232e3c;
-  --text: #ffffff;
-  --hint: #8a9aa9;
-  --button: #5b9bd5;
-  --button-text: #ffffff;
-  --border: rgba(255, 255, 255, 0.08);
+  /* Базовая (тёмная) палитра; в рантайме перекрывается themeParams или data-theme */
+  --bg-color: #17212b;
+  --card-bg: #232e3c;
+  --text-color: #ffffff;
+  --hint-color: #8a9aa9;
+  --accent-color: #5b9bd5;
+  --accent-text-color: #ffffff;
+  --border-color: rgba(255, 255, 255, 0.08);
   --danger: #e5524e;
   --radius: 12px;
+  /* Градиент прогресс-бара (в спеке опечатка #4facve — используем #4facfe) */
+  --progress-start: #4facfe;
+  --progress-end: #00f2fe;
+  --card-shadow: 0 1px 3px rgba(0, 0, 0, 0.18);
+  --card-shadow-hover: 0 10px 24px rgba(0, 0, 0, 0.35);
+  --skeleton-shine: rgba(255, 255, 255, 0.14);
+}
+
+html[data-theme="dark"] {
+  --bg-color: #17212b;
+  --card-bg: #232e3c;
+  --text-color: #ffffff;
+  --hint-color: #8a9aa9;
+  --accent-color: #5b9bd5;
+  --accent-text-color: #ffffff;
+  --border-color: rgba(255, 255, 255, 0.08);
+  --card-shadow: 0 1px 3px rgba(0, 0, 0, 0.18);
+  --card-shadow-hover: 0 10px 24px rgba(0, 0, 0, 0.35);
+  --skeleton-shine: rgba(255, 255, 255, 0.14);
+}
+
+html[data-theme="light"] {
+  --bg-color: #ffffff;
+  --card-bg: #f1f4f7;
+  --text-color: #1a1a1a;
+  --hint-color: #707579;
+  --accent-color: #3390ec;
+  --accent-text-color: #ffffff;
+  --border-color: rgba(0, 0, 0, 0.08);
+  --card-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+  --card-shadow-hover: 0 10px 24px rgba(0, 0, 0, 0.16);
+  --skeleton-shine: rgba(0, 0, 0, 0.08);
 }
 
 * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -19,8 +54,8 @@ html, body {
 }
 
 body {
-  background: var(--bg);
-  color: var(--text);
+  background: var(--bg-color);
+  color: var(--text-color);
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
   font-size: 15px;
   line-height: 1.4;
@@ -33,7 +68,7 @@ body {
   padding-bottom: 76px; /* место под нижние вкладки */
 }
 
-/* --- Шапка --- */
+/* --- Шапка и прогресс-бар «Исполнения желаний» --- */
 .header {
   padding: 16px 16px 10px;
 }
@@ -43,6 +78,37 @@ body {
   font-weight: 700;
 }
 
+.progress {
+  margin-top: 12px;
+}
+
+.progress-label {
+  color: var(--hint-color);
+  font-size: 12px;
+  margin-bottom: 2px;
+}
+
+.progress-label-value {
+  font-size: 13px;
+  font-weight: 600;
+  margin-bottom: 6px;
+}
+
+.progress-track {
+  height: 8px;
+  border-radius: 4px;
+  background: var(--border-color);
+  overflow: hidden;
+}
+
+.progress-fill {
+  height: 100%;
+  width: 0;
+  border-radius: 4px;
+  background: linear-gradient(90deg, var(--progress-start), var(--progress-end));
+  transition: width 0.9s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
 /* --- Предупреждение об авторизации --- */
 .warning {
   margin: 0 16px 12px;
@@ -50,7 +116,7 @@ body {
   border-radius: var(--radius);
   background: rgba(229, 82, 78, 0.15);
   border: 1px solid rgba(229, 82, 78, 0.4);
-  color: var(--text);
+  color: var(--text-color);
   font-size: 13px;
 }
 
@@ -64,13 +130,13 @@ body {
 .tab.active { display: block; }
 
 .hint {
-  color: var(--hint);
+  color: var(--hint-color);
   font-size: 13px;
   margin-bottom: 12px;
 }
 
 .empty {
-  color: var(--hint);
+  color: var(--hint-color);
   text-align: center;
   padding: 28px 12px;
   font-size: 14px;
@@ -78,7 +144,7 @@ body {
 
 .hidden { display: none !important; }
 
-/* --- Карточки подарков --- */
+/* --- Карточки подарков: анимации --- */
 .cards {
   display: flex;
   flex-direction: column;
@@ -87,10 +153,38 @@ body {
 }
 
 .card {
-  background: var(--card);
-  border: 1px solid var(--border);
+  background: var(--card-bg);
+  border: 1px solid var(--border-color);
   border-radius: var(--radius);
   padding: 12px 14px;
+  box-shadow: var(--card-shadow);
+  transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+  /* stagger-появление при загрузке (delay задаётся инлайн в app.js) */
+  animation: cardIn 0.45s cubic-bezier(0.4, 0, 0.2, 1) backwards;
+}
+
+@keyframes cardIn {
+  from { opacity: 0; transform: translateY(14px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+
+/* hover — на устройствах с курсором; tap — через :active на тач-экранах */
+@media (hover: hover) {
+  .card:hover {
+    transform: translateY(-4px) scale(1.02);
+    box-shadow: var(--card-shadow-hover);
+  }
+}
+
+.card:active {
+  transform: translateY(-4px) scale(1.02);
+  box-shadow: var(--card-shadow-hover);
+}
+
+/* Якорный класс для тас-эффекта, если :active недоступен */
+.card.tapped {
+  transform: translateY(-4px) scale(1.02);
+  box-shadow: var(--card-shadow-hover);
 }
 
 .card-title {
@@ -101,14 +195,14 @@ body {
 }
 
 .card-price {
-  color: var(--button);
+  color: var(--accent-color);
   font-weight: 600;
   font-size: 14px;
   margin-bottom: 2px;
 }
 
 .card-description {
-  color: var(--hint);
+  color: var(--hint-color);
   font-size: 13px;
   margin-bottom: 4px;
   word-wrap: break-word;
@@ -116,7 +210,7 @@ body {
 
 .card-link {
   display: inline-block;
-  color: var(--button);
+  color: var(--accent-color);
   font-size: 13px;
   text-decoration: none;
   margin-bottom: 6px;
@@ -134,18 +228,141 @@ body {
   font-size: 13px;
 }
 
+/* --- Бейджи карточки: категория / приоритет / бронь / недоступность --- */
+.card-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+
+.chip {
+  display: inline-block;
+  font-size: 11px;
+  line-height: 1;
+  padding: 4px 9px;
+  border-radius: 999px;
+  background: var(--border-color);
+  color: var(--hint-color);
+  white-space: nowrap;
+}
+
+.chip-reserved {
+  background: rgba(91, 155, 213, 0.18);
+  color: var(--accent-color);
+}
+
+.chip-unavailable {
+  background: rgba(229, 82, 78, 0.15);
+  color: var(--danger);
+}
+
+.chip-must_have {
+  background: rgba(229, 82, 78, 0.12);
+  color: var(--danger);
+}
+
+.chip-would_like {
+  background: rgba(91, 155, 213, 0.12);
+  color: var(--accent-color);
+}
+
+.chip-just_idea {
+  background: var(--border-color);
+  color: var(--hint-color);
+}
+
+/* Недоступный подарок — приглушённая карточка */
+.card-unavailable {
+  opacity: 0.55;
+  filter: grayscale(0.5);
+}
+
+/* Кнопки бронирования (чужой вишлист) */
+.btn-reserve {
+  background: var(--accent-color);
+  border-color: var(--accent-color);
+  color: var(--accent-text-color);
+}
+
+.btn-unreserve {
+  background: transparent;
+  border-color: rgba(229, 82, 78, 0.5);
+  color: var(--danger);
+}
+
+/* --- Галерея фото в карточке (Swiper) --- */
+.card-gallery {
+  border-radius: 10px;
+  overflow: hidden;
+  margin-bottom: 8px;
+}
+
+.card-gallery .swiper-slide {
+  cursor: pointer;
+}
+
+.card-gallery .swiper-slide img {
+  width: 100%;
+  height: 180px;
+  object-fit: cover;
+  display: block;
+  -webkit-user-drag: none;
+  user-select: none;
+}
+
+.card-gallery .swiper-pagination-bullet {
+  background: #ffffff;
+  opacity: 0.5;
+}
+
+.card-gallery .swiper-pagination-bullet-active {
+  opacity: 1;
+}
+
+/* --- Skeleton-загрузка (мерцание) --- */
+@keyframes shimmer {
+  0% { background-position: -200px 0; }
+  100% { background-position: calc(200px + 100%) 0; }
+}
+
+.skeleton-card {
+  background: var(--card-bg);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius);
+  padding: 12px 14px;
+  margin-bottom: 10px;
+}
+
+.sk-line {
+  border-radius: 6px;
+  background-color: var(--border-color);
+  background-image: linear-gradient(90deg,
+    transparent 0%,
+    var(--skeleton-shine) 50%,
+    transparent 100%);
+  background-size: 200px 100%;
+  background-repeat: no-repeat;
+  animation: shimmer 1.4s linear infinite;
+}
+
+.sk-line.sk-title { height: 16px; width: 60%; margin-bottom: 10px; }
+.sk-line.sk-price { height: 13px; width: 30%; margin-bottom: 10px; }
+.sk-line.sk-text  { height: 13px; width: 90%; margin-bottom: 6px; }
+.sk-line.sk-text.short { width: 55%; margin-bottom: 0; }
+
 /* --- Профиль (чужой вишлист) --- */
 .profile-card {
-  background: var(--card);
-  border: 1px solid var(--border);
+  background: var(--card-bg);
+  border: 1px solid var(--border-color);
   border-radius: var(--radius);
   padding: 14px;
   margin-bottom: 12px;
 }
 
 .profile-name { font-weight: 700; font-size: 16px; }
-.profile-username { color: var(--hint); font-size: 13px; margin-top: 2px; }
-.profile-count { color: var(--hint); font-size: 13px; margin-top: 8px; }
+.profile-username { color: var(--hint-color); font-size: 13px; margin-top: 2px; }
+.profile-count { color: var(--hint-color); font-size: 13px; margin-top: 8px; }
 
 /* --- Поиск --- */
 .search-row {
@@ -158,28 +375,28 @@ body {
   flex: 1;
 }
 
-input, textarea {
-  background: var(--card);
-  border: 1px solid var(--border);
+input, textarea, select {
+  background: var(--card-bg);
+  border: 1px solid var(--border-color);
   border-radius: var(--radius);
-  color: var(--text);
+  color: var(--text-color);
   font-size: 15px;
   font-family: inherit;
   padding: 10px 12px;
   width: 100%;
 }
 
-input:focus, textarea:focus {
+input:focus, textarea:focus, select:focus {
   outline: none;
-  border-color: var(--button);
+  border-color: var(--accent-color);
 }
 
 /* --- Кнопки --- */
 .btn {
-  background: var(--card);
-  border: 1px solid var(--border);
+  background: var(--card-bg);
+  border: 1px solid var(--border-color);
   border-radius: var(--radius);
-  color: var(--text);
+  color: var(--text-color);
   cursor: pointer;
   font-family: inherit;
   font-size: 15px;
@@ -190,9 +407,9 @@ input:focus, textarea:focus {
 .btn:active { opacity: 0.75; }
 
 .btn-primary {
-  background: var(--button);
-  border-color: var(--button);
-  color: var(--button-text);
+  background: var(--accent-color);
+  border-color: var(--accent-color);
+  color: var(--accent-text-color);
 }
 
 .btn-block {
@@ -206,16 +423,34 @@ input:focus, textarea:focus {
   color: var(--danger);
 }
 
+/* --- Настройки: переключатель темы --- */
+.theme-row {
+  display: flex;
+  gap: 8px;
+}
+
+.theme-row .theme-btn {
+  flex: 1;
+  font-size: 13px;
+  padding: 10px 6px;
+}
+
+.theme-row .theme-btn.active {
+  background: var(--accent-color);
+  border-color: var(--accent-color);
+  color: var(--accent-text-color);
+}
+
 /* --- Ссылка «Поделиться» --- */
 .link-box {
-  background: var(--card);
-  border: 1px solid var(--border);
+  background: var(--card-bg);
+  border: 1px solid var(--border-color);
   border-radius: var(--radius);
   padding: 12px;
   margin-bottom: 12px;
   font-size: 13px;
   word-break: break-all;
-  color: var(--button);
+  color: var(--accent-color);
 }
 
 /* --- Нижние вкладки --- */
@@ -225,8 +460,8 @@ input:focus, textarea:focus {
   right: 0;
   bottom: 0;
   display: flex;
-  background: var(--card);
-  border-top: 1px solid var(--border);
+  background: var(--card-bg);
+  border-top: 1px solid var(--border-color);
   padding: 6px 8px calc(6px + env(safe-area-inset-bottom));
 }
 
@@ -235,7 +470,7 @@ input:focus, textarea:focus {
   background: transparent;
   border: none;
   border-radius: 10px;
-  color: var(--hint);
+  color: var(--hint-color);
   cursor: pointer;
   display: flex;
   flex-direction: column;
@@ -250,7 +485,7 @@ input:focus, textarea:focus {
 
 .tab-btn.active {
   background: rgba(91, 155, 213, 0.15);
-  color: var(--button);
+  color: var(--accent-color);
 }
 
 /* --- Модальное окно --- */
@@ -265,7 +500,7 @@ input:focus, textarea:focus {
 }
 
 .modal-card {
-  background: var(--bg);
+  background: var(--bg-color);
   border-top-left-radius: 16px;
   border-top-right-radius: 16px;
   padding: 18px 16px calc(18px + env(safe-area-inset-bottom));
@@ -282,7 +517,7 @@ input:focus, textarea:focus {
 
 .field {
   display: block;
-  color: var(--hint);
+  color: var(--hint-color);
   font-size: 13px;
   margin-bottom: 12px;
 }
@@ -298,6 +533,76 @@ input:focus, textarea:focus {
   margin-bottom: 10px;
 }
 
+/* --- Статус parse-link в форме (loader / результат / фото) --- */
+.parse-status {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  color: var(--hint-color);
+  font-size: 13px;
+  margin: -4px 0 12px;
+  padding: 8px 10px;
+  border: 1px dashed var(--border-color);
+  border-radius: 10px;
+}
+
+.spinner {
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  border: 2px solid var(--border-color);
+  border-top-color: var(--accent-color);
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+  flex-shrink: 0;
+}
+
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}
+
+.parse-photo {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+}
+
+.parse-photo img {
+  width: 64px;
+  height: 64px;
+  object-fit: cover;
+  border-radius: 8px;
+  display: block;
+}
+
+.parse-photo-remove {
+  background: transparent;
+  border: 1px solid rgba(229, 82, 78, 0.5);
+  border-radius: 8px;
+  color: var(--danger);
+  font-family: inherit;
+  font-size: 12px;
+  padding: 5px 9px;
+  cursor: pointer;
+}
+
+/* --- Настройки: день рождения --- */
+.settings-hint {
+  margin-top: 18px;
+}
+
+.birthday-row {
+  display: flex;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.birthday-row .btn {
+  flex: 1;
+}
+
 .modal-actions {
   display: flex;
   gap: 10px;
@@ -305,16 +610,73 @@ input:focus, textarea:focus {
 
 .modal-actions .btn { flex: 1; }
 
+/* --- Лайтбокс: полноэкранная галерея --- */
+.lightbox {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.94);
+  z-index: 30;
+}
+
+.lightbox-swiper {
+  width: 100%;
+  height: 100%;
+}
+
+.lightbox-swiper .swiper-slide {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.lightbox-swiper .swiper-slide img {
+  max-width: 100%;
+  max-height: 100%;
+  width: auto;
+  height: auto;
+  object-fit: contain;
+  -webkit-user-drag: none;
+  user-select: none;
+}
+
+.lightbox-close {
+  position: absolute;
+  top: calc(10px + env(safe-area-inset-top));
+  right: 12px;
+  z-index: 31;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  border: none;
+  background: rgba(255, 255, 255, 0.15);
+  color: #ffffff;
+  font-size: 16px;
+  cursor: pointer;
+}
+
+.lightbox-pagination {
+  bottom: 8px !important;
+}
+
+.lightbox-pagination .swiper-pagination-bullet {
+  background: #ffffff;
+  opacity: 0.5;
+}
+
+.lightbox-pagination .swiper-pagination-bullet-active {
+  opacity: 1;
+}
+
 /* --- Тост --- */
 .toast {
   position: fixed;
   left: 50%;
   bottom: 90px;
   transform: translateX(-50%);
-  background: var(--card);
-  border: 1px solid var(--border);
+  background: var(--card-bg);
+  border: 1px solid var(--border-color);
   border-radius: 10px;
-  color: var(--text);
+  color: var(--text-color);
   font-size: 13px;
   padding: 10px 16px;
   max-width: 90%;

@@ -71,9 +71,9 @@ async function saveGiftCard(ctx) {
   }
 }
 
-/** Запуск FSM создания подарка */
-async function startAdd(ctx) {
-  ctx.session.fsm = { scene: 'wishlist', step: 0, data: {} };
+/** Запуск FSM создания подарка. data — начальные поля (напр. { category }). */
+async function startAdd(ctx, data = {}) {
+  ctx.session.fsm = { scene: 'wishlist', step: 0, data: { ...data } };
   await askStep(ctx);
 }
 

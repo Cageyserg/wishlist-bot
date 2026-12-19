@@ -16,10 +16,50 @@ function mainMenuKeyboard(unreadCount = 0) {
     [Markup.button.callback('🔍 Найти пользователя', 'profile:search')],
     [Markup.button.callback(bell, 'notif:list')]
   ]);
-  // Reply-кнопка «🛍 Mini App» (KeyboardButton.web_app) — открывает Mini App
-  kb.reply_markup.keyboard = [[Markup.button.webApp('🛍 Mini App', miniAppUrl())]];
+  // Reply-кнопка «🛍 Mini App» (KeyboardButton.web_app) — открывает Mini App,
+  // ниже — текстовые кнопки reply-меню (обрабатываются через bot.hears)
+  kb.reply_markup.keyboard = [
+    [Markup.button.webApp('🛍 Mini App', miniAppUrl())],
+    ['🎁 Мой вишлист'],
+    ['🔍 Найти друга'],
+    ['📬 Уведомления'],
+    ['⚙️ Настройки']
+  ];
   kb.reply_markup.resize_keyboard = true;
   return kb;
+}
+
+/** Inline-меню «⚙️ Настройки»: управление ДР и промо */
+function settingsKeyboard() {
+  return Markup.inlineKeyboard([
+    [Markup.button.callback('🎂 День рождения', 'settings:birthday')],
+    [Markup.button.callback('🚀 Другие проекты', 'settings:projects')],
+    [Markup.button.callback('◀️ В главное меню', 'menu:main')]
+  ]);
+}
+
+/** Категории для /categories (синхронизировано с models/WishlistItem.js) */
+const CATEGORY_LABELS = [
+  ['tech', '📱 Техника'],
+  ['books', '📚 Книги'],
+  ['clothes', '👕 Одежда'],
+  ['home', '🏠 Для дома'],
+  ['hobby', '🎨 Хобби'],
+  ['other', '🎁 Другое']
+];
+
+/** Inline-выбор категории для быстрого добавления подарка */
+function categoryKeyboard() {
+  const rows = [];
+  for (let i = 0; i < CATEGORY_LABELS.length; i += 2) {
+    rows.push(
+      CATEGORY_LABELS.slice(i, i + 2).map(([key, label]) =>
+        Markup.button.callback(label, `cat:add:${key}`)
+      )
+    );
+  }
+  rows.push([Markup.button.callback('◀️ В главное меню', 'menu:main')]);
+  return Markup.inlineKeyboard(rows);
 }
 
 /** Кнопка «Пропустить» для шагов FSM вишлиста */
@@ -71,9 +111,12 @@ function anonMessageKeyboard(messageId) {
 
 module.exports = {
   mainMenuKeyboard,
+  settingsKeyboard,
+  categoryKeyboard,
   skipKeyboard,
   giftsKeyboard,
   giftCardKeyboard,
   profileKeyboard,
-  anonMessageKeyboard
+  anonMessageKeyboard,
+  miniAppUrl
 };

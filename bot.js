@@ -42,10 +42,14 @@ require('./src/handlers/wishlist')(bot);      // FSM добавления под
 require('./src/handlers/profile')(bot);       // поиск пользователя, профиль, deep link, поделиться
 require('./src/handlers/anonymous')(bot);     // анонимные сообщения (набор + ответы)
 require('./src/handlers/notifications')(bot); // уведомления: список, просмотр, ответ
+require('./src/handlers/commands')(bot);      // команды Блока Б, reply-меню, настройки, inline-режим
 
 // --- Mini App: REST API /api/* + статика из public/ ---
 const { mountWebapp } = require('./src/webapp');
 mountWebapp(app, { bot });
+
+// --- Cron-задачи (регистрация после подключения к MongoDB, см. start()) ---
+const { initCronJobs } = require('./src/cron');
 
 bot.launch().then(() => {
   console.log('Telegram-бот запущен');
@@ -62,6 +66,7 @@ async function start() {
     try {
       await mongoose.connect(MONGODB_URI);
       console.log('Подключение к MongoDB установлено');
+      initCronJobs(bot); // cron стартует только с живой БД
       return;
     } catch (err) {
       console.error(`Попытка ${attempt}: ошибка подключения к MongoDB:`, err.message);
@@ -79,3 +84,5 @@ const stop = () => {
 };
 process.once('SIGINT', stop);
 process.once('SIGTERM', stop);
+
+module.exports = { bot };
