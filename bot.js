@@ -48,13 +48,20 @@ bot.launch().then(() => {
 });
 
 // --- MongoDB ---
+// Atlas M0 может "засыпать": первая попытка подключения иногда падает.
+// Вместо завершения процесса повторяем подключение каждые 10 секунд.
 async function start() {
-  try {
-    await mongoose.connect(MONGODB_URI);
-    console.log('Подключение к MongoDB установлено');
-  } catch (err) {
-    console.error('Ошибка подключения к MongoDB:', err);
-    process.exit(1);
+  const RETRY_DELAY_MS = 10000;
+  for (let attempt = 1; ; attempt++) {
+    try {
+      await mongoose.connect(MONGODB_URI);
+      console.log('Подключение к MongoDB установлено');
+      return;
+    } catch (err) {
+      console.error(`Попытка ${attempt}: ошибка подключения к MongoDB:`, err.message);
+      console.log(`Повтор через ${RETRY_DELAY_MS / 1000} сек…`);
+      await new Promise((resolve) => setTimeout(resolve, RETRY_DELAY_MS));
+    }
   }
 }
 start();

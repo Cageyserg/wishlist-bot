@@ -63,6 +63,20 @@ async function apiError(res) {
   return `Render API ${res.status} ${res.statusText}: ${detail}`;
 }
 
+/**
+ * Возвращает ID воркспейса (ownerId) — обязателен при создании сервиса.
+ * Новый API Render: GET /v1/owners → [{ owner: { id, name, type } }].
+ */
+async function getOwnerId() {
+  const res = await fetch(`${API_BASE}/owners`, { headers: headers() });
+  if (!res.ok) throw new Error(await apiError(res));
+  const owners = await res.json();
+  const first = Array.isArray(owners) ? owners[0] : null;
+  const id = first && (first.owner ? first.owner.id : first.id);
+  if (!id) throw new Error('GET /v1/owners не вернул ни одного воркспейса — проверьте RENDER_API_KEY.');
+  return id;
+}
+
 /** Ищет сервис по имени в списке сервисов аккаунта */
 async function findServiceByName(name) {
   const res = await fetch(`${API_BASE}/services?limit=100`, { headers: headers() });
@@ -78,7 +92,12 @@ async function findServiceByName(name) {
   return null;
 }
 
-/** Создаёт Web Service на free-плане */
+/**
+ * Создаёт Web Service по новой схеме Render API (POST /v1/services):
+ * верхний уровень: type/name/ownerId/repo/branch/envVars/autoDeployTrigger,
+ * конфигурация рантайма — во вложенном serviceDetails (webServiceDetailsPOST).
+ * План free задаётся в serviceDetails.plan.
+ */
 async function createService({ name, repo, branch }) {
   const envVars = ENV_KEYS
     .filter((key) => process.env[key])
@@ -88,14 +107,26 @@ async function createService({ name, repo, branch }) {
     throw new Error('В .env нет ни одной передаваемой переменной (BOT_TOKEN и др.) — проверьте файл.');
   }
 
+  const ownerId = await getOwnerId();
+  console.log(`Воркспейс (ownerId): ${ownerId}`);
+
   const body = {
     type: 'web_service',
     name,
+    ownerId,
     repo,
     branch,
-    plan: 'free',
     envVars,
-    autoDeploy: true
+    autoDeployTrigger: 'commit',
+    serviceDetails: {
+      runtime: 'node',
+      plan: 'free',
+      // Команды сборки/запуска для нативного Node-рантайма
+      envSpecificDetails: {
+        buildCommand: 'npm install',
+        startCommand: 'npm start'
+      }
+    }
   };
 
   console.log(`Создаю Web Service "${name}" на Render…`);
@@ -110,10 +141,10 @@ async function createService({ name, repo, branch }) {
 
   if (!res.ok) {
     const msg = await apiError(res);
-    // Если API не принимает plan=free — повторяем без поля plan
+    // Если API не принимает plan=free — повторяем без него (план по умолчанию)
     if (res.status === 400 && /plan/i.test(msg)) {
-      console.warn('Render отклонил поле plan — повторяю запрос без него (дефолтный план)…');
-      delete body.plan;
+      console.warn('Render отклонил plan=free — повторяю запрос с планом по умолчанию…');
+      delete body.serviceDetails.plan;
       const retry = await fetch(`${API_BASE}/services`, {
         method: 'POST',
         headers: headers(),
@@ -157,7 +188,9 @@ async function main() {
       return;
     }
 
-    const service = await createService(args);
+    // Новый API возвращает 201 как { service: {...}, deploy: {...} }
+    const created = await createService(args);
+    const service = created.service || created;
     const serviceUrl = service.url || `https://${args.name}.onrender.com`;
 
     console.log('✅ Web Service создан!');
