@@ -120,12 +120,34 @@ async function main() {
       monitoringInterval: MONITOR_INTERVAL_SECONDS
     });
 
-    const monitor = data.monitor || {};
+    let monitor = data.monitor || {};
+    // newMonitor не всегда возвращает полные поля — дочитываем монитор по URL
+    if ((!monitor.url || monitor.status === undefined) && monitor.id) {
+      try {
+        const found = await findExistingMonitor(apiKey, pingUrl);
+        if (found) monitor = found;
+      } catch (e) {
+        /* не критично: покажем что есть */
+      }
+    }
+    const STATUS_NAMES = {
+      0: 'ожидает первого пинга',
+      1: 'аптайм',
+      2: 'сейчас проверяется',
+      8: 'медленно отвечает',
+      9: 'недоступен'
+    };
+    const statusText =
+      STATUS_NAMES[monitor.status] !== undefined
+        ? STATUS_NAMES[monitor.status]
+        : monitor.status === undefined
+          ? 'неизвестно (проверьте в дашборде)'
+          : String(monitor.status);
     console.log('✅ Монитор создан!');
     console.log(`ID: ${monitor.id}`);
-    console.log(`URL: ${monitor.url}`);
+    console.log(`URL: ${monitor.url || pingUrl}`);
     console.log(`Интервал: ${monitor.monitoringInterval || MONITOR_INTERVAL_SECONDS} секунд`);
-    console.log('Статус: ' + (monitor.status === 0 ? 'ожидает первого пинга' : monitor.status));
+    console.log(`Статус: ${statusText}`);
   } catch (err) {
     console.error('❌ Ошибка UptimeRobot API:', err.message);
     process.exit(1);

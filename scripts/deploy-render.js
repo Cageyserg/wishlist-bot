@@ -158,6 +158,16 @@ async function createService({ name, repo, branch }) {
   return res.json();
 }
 
+/**
+ * URL сервиса: API отдаёт поле slug (например "wishlist-bot-rjzj");
+ * поле url появляется только после первого успешного деплоя.
+ */
+function serviceUrlFor(service, name) {
+  if (service.url) return service.url;
+  if (service.slug) return `https://${service.slug}.onrender.com`;
+  return `https://${name}.onrender.com`;
+}
+
 async function main() {
   const args = parseArgs(process.argv.slice(2));
 
@@ -178,11 +188,12 @@ async function main() {
     const existing = await findServiceByName(args.name);
     if (existing) {
       console.log(`Сервис "${args.name}" уже существует (id: ${existing.id}).`);
-      console.log(`URL: ${existing.url || `https://${args.name}.onrender.com`}`);
+      const url = serviceUrlFor(existing, args.name);
+      console.log(`URL: ${url}`);
       fs.writeFileSync(OUTPUT_FILE, JSON.stringify({
         serviceId: existing.id,
         name: existing.name,
-        serviceUrl: existing.url || `https://${args.name}.onrender.com`
+        serviceUrl: url
       }, null, 2));
       console.log(`Результат сохранён в ${OUTPUT_FILE}`);
       return;
@@ -191,7 +202,7 @@ async function main() {
     // Новый API возвращает 201 как { service: {...}, deploy: {...} }
     const created = await createService(args);
     const service = created.service || created;
-    const serviceUrl = service.url || `https://${args.name}.onrender.com`;
+    const serviceUrl = serviceUrlFor(service, args.name);
 
     console.log('✅ Web Service создан!');
     console.log(`Имя: ${service.name} (id: ${service.id})`);
