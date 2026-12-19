@@ -1,0 +1,68 @@
+require('dotenv').config();
+
+const express = require('express');
+const mongoose = require('mongoose');
+const { Telegraf, session } = require('telegraf');
+
+const BOT_TOKEN = process.env.BOT_TOKEN;
+const MONGODB_URI = process.env.MONGODB_URI;
+
+if (!BOT_TOKEN) {
+  console.error('Ошибка: BOT_TOKEN не задан в .env');
+  process.exit(1);
+}
+if (!MONGODB_URI) {
+  console.error('Ошибка: MONGODB_URI не задан в .env');
+  process.exit(1);
+}
+
+// --- Express: keep-alive эндпоинты для UptimeRobot ---
+const app = express();
+const PORT = process.env.PORT || 10000;
+
+app.get(['/', '/ping'], (req, res) => {
+  res.status(200).send('pong');
+});
+
+app.listen(PORT, () => {
+  console.log(`Express-сервер слушает порт ${PORT}`);
+});
+
+// --- Telegram-бот ---
+const bot = new Telegraf(BOT_TOKEN);
+
+// Сессии Telegraf (хранят FSM-состояние в ctx.session.fsm)
+bot.use(session({ defaultSession: () => ({}) }));
+
+// Хендлеры сценариев (порядок важен: FSM-хендлеры фильтруют по своей сцене)
+require('./src/handlers/menu')(bot);          // /start (+ deep link), /menu, главное меню
+require('./src/handlers/wishlist')(bot);      // FSM добавления подарка, «Мои подарки»
+require('./src/handlers/profile')(bot);       // поиск пользователя, профиль, deep link, поделиться
+require('./src/handlers/anonymous')(bot);     // анонимные сообщения (набор + ответы)
+require('./src/handlers/notifications')(bot); // уведомления: список, просмотр, ответ
+
+bot.launch().then(() => {
+  console.log('Telegram-бот запущен');
+}).catch((err) => {
+  console.error('Не удалось запустить бота:', err);
+});
+
+// --- MongoDB ---
+async function start() {
+  try {
+    await mongoose.connect(MONGODB_URI);
+    console.log('Подключение к MongoDB установлено');
+  } catch (err) {
+    console.error('Ошибка подключения к MongoDB:', err);
+    process.exit(1);
+  }
+}
+start();
+
+// Остановка по сигналам (Render при выключении)
+const stop = () => {
+  bot.stop('SIGTERM');
+  mongoose.connection.close().finally(() => process.exit(0));
+};
+process.once('SIGINT', stop);
+process.once('SIGTERM', stop);

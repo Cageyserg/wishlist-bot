@@ -1,0 +1,183 @@
+#!/usr/bin/env node
+/**
+ * Деплой wishlist-bot на Render через API (https://api.render.com/v1).
+ *
+ * Использование:
+ *   node scripts/deploy-render.js --repo https://github.com/<user>/<repo> [--name wishlist-bot] [--branch main]
+ *
+ * - Ключ API берётся из RENDER_API_KEY (.env).
+ * - Env-переменные бота берутся из .env и отправляются в сервис.
+ * - Если сервис с таким именем уже существует — ничего не создаётся,
+ *   выводится его URL (идемпотентность).
+ * - Секреты не логируются: печатаются только имена переменных.
+ *
+ * Результат (id/имя/URL сервиса) сохраняется в .deploy-output.json,
+ * его читает scripts/setup-uptimerobot.js.
+ */
+require('dotenv').config();
+
+const fs = require('fs');
+const path = require('path');
+
+const API_BASE = 'https://api.render.com/v1';
+const OUTPUT_FILE = path.join(__dirname, '..', '.deploy-output.json');
+
+// Env-переменные, которые передаём в сервис (значения из .env)
+const ENV_KEYS = [
+  'BOT_TOKEN',
+  'MONGODB_URI',
+  'MONGO_USER',
+  'MONGO_PASS',
+  'MONGO_PRIVATE_KEY',
+  'MONGO_PUBLIC_KEY'
+];
+
+function parseArgs(argv) {
+  const args = { name: 'wishlist-bot', branch: 'main' };
+  for (let i = 0; i < argv.length; i += 2) {
+    const key = argv[i];
+    const value = argv[i + 1];
+    if (key === '--repo') args.repo = value;
+    else if (key === '--name') args.name = value;
+    else if (key === '--branch') args.branch = value;
+  }
+  return args;
+}
+
+function headers() {
+  return {
+    Authorization: `Bearer ${process.env.RENDER_API_KEY}`,
+    'Content-Type': 'application/json'
+  };
+}
+
+/** Человекочитаемая ошибка Render API */
+async function apiError(res) {
+  let detail = '';
+  try {
+    const data = await res.json();
+    detail = JSON.stringify(data, null, 2);
+  } catch (e) {
+    detail = await res.text().catch(() => '');
+  }
+  return `Render API ${res.status} ${res.statusText}: ${detail}`;
+}
+
+/** Ищет сервис по имени в списке сервисов аккаунта */
+async function findServiceByName(name) {
+  const res = await fetch(`${API_BASE}/services?limit=100`, { headers: headers() });
+  if (!res.ok) {
+    throw new Error(await apiError(res));
+  }
+  const services = await res.json(); // массив { service: {...} } или [{...}]
+  const list = Array.isArray(services) ? services : [];
+  for (const entry of list) {
+    const svc = entry.service || entry;
+    if (svc && svc.name === name) return svc;
+  }
+  return null;
+}
+
+/** Создаёт Web Service на free-плане */
+async function createService({ name, repo, branch }) {
+  const envVars = ENV_KEYS
+    .filter((key) => process.env[key])
+    .map((key) => ({ key, value: process.env[key] }));
+
+  if (envVars.length === 0) {
+    throw new Error('В .env нет ни одной передаваемой переменной (BOT_TOKEN и др.) — проверьте файл.');
+  }
+
+  const body = {
+    type: 'web_service',
+    name,
+    repo,
+    branch,
+    plan: 'free',
+    envVars,
+    autoDeploy: true
+  };
+
+  console.log(`Создаю Web Service "${name}" на Render…`);
+  console.log(`Репозиторий: ${repo} (ветка ${branch})`);
+  console.log(`Env-переменные: ${envVars.map((v) => v.key).join(', ')} (значения скрыты)`);
+
+  const res = await fetch(`${API_BASE}/services`, {
+    method: 'POST',
+    headers: headers(),
+    body: JSON.stringify(body)
+  });
+
+  if (!res.ok) {
+    const msg = await apiError(res);
+    // Если API не принимает plan=free — повторяем без поля plan
+    if (res.status === 400 && /plan/i.test(msg)) {
+      console.warn('Render отклонил поле plan — повторяю запрос без него (дефолтный план)…');
+      delete body.plan;
+      const retry = await fetch(`${API_BASE}/services`, {
+        method: 'POST',
+        headers: headers(),
+        body: JSON.stringify(body)
+      });
+      if (!retry.ok) throw new Error(await apiError(retry));
+      return retry.json();
+    }
+    throw new Error(msg);
+  }
+  return res.json();
+}
+
+async function main() {
+  const args = parseArgs(process.argv.slice(2));
+
+  if (!process.env.RENDER_API_KEY) {
+    console.error('Ошибка: RENDER_API_KEY не задан в .env');
+    process.exit(1);
+  }
+  if (!args.repo) {
+    console.error(
+      'Ошибка: укажите GitHub-репозиторий: --repo https://github.com/<user>/<repo>\n' +
+      'Создайте пустой репозиторий на GitHub, загрузите туда код wishlist-bot и повторите запуск.'
+    );
+    process.exit(1);
+  }
+
+  try {
+    // Идемпотентность: если сервис уже есть — не создаём дубликат
+    const existing = await findServiceByName(args.name);
+    if (existing) {
+      console.log(`Сервис "${args.name}" уже существует (id: ${existing.id}).`);
+      console.log(`URL: ${existing.url || `https://${args.name}.onrender.com`}`);
+      fs.writeFileSync(OUTPUT_FILE, JSON.stringify({
+        serviceId: existing.id,
+        name: existing.name,
+        serviceUrl: existing.url || `https://${args.name}.onrender.com`
+      }, null, 2));
+      console.log(`Результат сохранён в ${OUTPUT_FILE}`);
+      return;
+    }
+
+    const service = await createService(args);
+    const serviceUrl = service.url || `https://${args.name}.onrender.com`;
+
+    console.log('✅ Web Service создан!');
+    console.log(`Имя: ${service.name} (id: ${service.id})`);
+    console.log(`URL: ${serviceUrl}`);
+    console.log('Первый деплой может занять несколько минут.');
+    console.log('ВАЖНО: добавьте IP Render в Atlas → Network Access (см. README.md),');
+    console.log('иначе MongoDB отклонит соединение с Render.');
+
+    fs.writeFileSync(OUTPUT_FILE, JSON.stringify({
+      serviceId: service.id,
+      name: service.name,
+      serviceUrl
+    }, null, 2));
+    console.log(`Результат сохранён в ${OUTPUT_FILE}`);
+    console.log('Далее: node scripts/setup-uptimerobot.js');
+  } catch (err) {
+    console.error('❌ Ошибка деплоя:', err.message);
+    process.exit(1);
+  }
+}
+
+main();
